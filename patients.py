@@ -1,9 +1,12 @@
 
 import ast
 import pandas as pd
+import os
+from dotenv import load_dotenv
+load_dotenv() 
 
-DATASET_PATH = "data/ptbxl/ptbxl_database.csv"
-OUTPUT_PATH = "selected_patients.csv"
+DATASET_PATH = os.getenv("DATAFILE_PATH_CSV", "data/ptb-xl-a-large-publicly-available-electrocardiography-dataset-1.0.3/ptbxl_database.csv")   
+OUTPUT_PATH = os.getenv("OUTPUT_PATH", "selected_patients.csv")
 RANDOM_STATE = 42
 
 df = pd.read_csv(DATASET_PATH)

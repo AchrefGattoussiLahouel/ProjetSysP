@@ -1,9 +1,10 @@
+import os
 import pandas as pd
 from ast import literal_eval
 
-# 1. Load PTB-XL metadata
+DATASET_PATH = os.get_environ("DATAFILE_PATH_CSV", "data/ptb-xl-a-large-publicly-available-electrocardiography-dataset-1.0.3/ptbxl_database.csv")   
 df = pd.read_csv(
-    "data/ptb-xl-a-large-publicly-available-electrocardiography-dataset-1.0.3/ptbxl_database.csv",
+    DATASET_PATH,
     index_col="ecg_id"
 )
 
