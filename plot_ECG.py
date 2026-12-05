@@ -27,7 +27,7 @@ def load_lead_ii(filename_lr):
 
     record_path = os.path.join(DATAFILE_PATH_RECORDS, filename_lr)
 
-    record = wfdb.read_record(record_path)
+    record = wfdb.read(record_path)
 
     if "II" not in record.sig_name:
         raise ValueError("Lead II is not available in this recording.")
