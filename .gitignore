@@ -3,3 +3,4 @@ data
 .env
 selected_patients.csv
 ecg_0.png
+__pycache__
