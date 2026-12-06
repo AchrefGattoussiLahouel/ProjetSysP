@@ -1,6 +1,6 @@
 
 import socket
-
+import threading
 from constants import HOST, DEVICE_PORT
 from protocol import (
     send_message,
@@ -10,42 +10,44 @@ from protocol import (
 
 
 def handle_device_client(conn, addr):
-    try:
-        msg = recv_message(conn)
+    with conn:
+        try:
+            msg = recv_message(conn)
 
-        if msg is None:
-            print(f"Connection closed by {addr}")
-            return
+            if msg is None:
+                print(f"Connection closed by {addr}")
+                return
 
-        error = validate_ecg_record(msg)
+            error = validate_ecg_record(msg)
 
-        if error is not None:
-            print(f"Invalid ECG record from {addr}: {error}")
+            if error is not None:
+                print(f"Invalid ECG record from {addr}: {error}")
+
+                send_message(conn, {
+                    "status": "error",
+                    "message": error
+                })
+                return
+
+            device_id = msg["device_id"]
+            patient_id = msg["patient_id"]
+
+            print(
+                f"Received ECG record from device {device_id}, "
+                f"patient {patient_id}"
+            )
 
             send_message(conn, {
-                "status": "error",
-                "message": error
+                "status": "ok",
+                "message": "ECG record received successfully."
             })
-            return
 
-        device_id = msg["device_id"]
-        patient_id = msg["patient_id"]
-
-        print(
-            f"Received ECG record from device {device_id}, "
-            f"patient {patient_id}"
-        )
-
-        send_message(conn, {
-            "status": "ok",
-            "message": "ECG record received successfully."
-        })
-
-    except (ConnectionError, OSError, ValueError, EOFError) as e:
-        print(f"Communication error with {addr}: {e}")
+        except (ConnectionError, OSError, ValueError, EOFError) as e:
+            print(f"Communication error with {addr}: {e}")
 
 
 def main():
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
 
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -57,11 +59,12 @@ def main():
 
         try:
             while True:
+
                 conn, addr = s.accept()
 
-                with conn:
-                    print(f"Connected by {addr}")
-                    handle_device_client(conn, addr)
+                print(f"Connected by {addr}")
+                threading.Thread(target=handle_device_client, args=(conn, addr)).start()
+                 #handle_device_client(conn, addr)
 
         except KeyboardInterrupt:
             print("\nShutting down device server.")
