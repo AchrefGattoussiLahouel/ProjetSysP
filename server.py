@@ -1,6 +1,8 @@
 
 import socket
 import threading
+from unittest import result
+from result_manager import ResultStore
 import time
 from constants import HOST, DEVICE_PORT,NUM_WORKERS, WORK_FACTOR,QUEUE_MAX
 import queue
@@ -13,6 +15,7 @@ from protocol import (
     validate_ecg_record
 )
 tasks = queue.Queue(maxsize=QUEUE_MAX)
+results = ResultStore()
 
 def handle_device_client(conn, addr):
     with conn:
@@ -42,8 +45,9 @@ def handle_device_client(conn, addr):
                 f"patient {patient_id}"
             )
 
-            task = (msg["device_id"], msg["record_id"], msg["samples"],
+            task = (msg["device_id"],msg["patient_id"], msg["record_id"], msg["samples"],
                     msg["sampling_rate"], time.perf_counter())
+        
             try:
                 tasks.put_nowait(task)
             except queue.Full:
@@ -66,12 +70,12 @@ def dispatch_tasks(executor):
         task=tasks.get()
         if task is None:
             break
-        device_id, record_id, samples, fs, t_in = task
+        device_id,patient_id, record_id, samples, fs, t_in = task
         future = executor.submit(process_ecg, record_id, samples, fs)
-        result=future.add_done_callback(partial(on_done, device_id, record_id, t_in))
+        result=future.add_done_callback(partial(on_done, device_id, patient_id, record_id, t_in))
             
 
-def on_done(device_id, record_id, t_in, future):
+def on_done(device_id, patient_id, record_id, t_in, future):
     try:
         result = future.result()
     except Exception as e:
@@ -80,6 +84,11 @@ def on_done(device_id, record_id, t_in, future):
     latency = (time.perf_counter() - t_in) * 1000
     print(f"[{device_id}] record {record_id}: {result['status']}, "
           f"HR={result['heart_rate']}, latency={latency:.0f} ms")
+    result["device_id"] = device_id
+    result["patient_id"] = patient_id
+    results.add(result)
+    print(results.snapshot())
+
 
 def main():
     executor=ProcessPoolExecutor(max_workers=NUM_WORKERS)
