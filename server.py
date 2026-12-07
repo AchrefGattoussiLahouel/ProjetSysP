@@ -1,24 +1,26 @@
 
 import socket
 import threading
+import multiprocessing
+from worker import worker_loop
 from result_manager import ResultStore
 import time
 from constants import HOST, DEVICE_PORT,NUM_WORKERS, WORK_FACTOR,QUEUE_MAX
 import queue
-from concurrent.futures import ProcessPoolExecutor
 from alert_manager import AlertManager,check_alerts
+from monitor_link import MonitorLink
+
 from processing import process_ecg
-from functools import partial
 from protocol import (
     send_message,
     recv_message,
     validate_ecg_record
 )
-tasks = queue.Queue(maxsize=QUEUE_MAX)
+tasks = multiprocessing.Queue(maxsize=QUEUE_MAX)
+result_q = multiprocessing.Queue()
 results = ResultStore()
 alerts = AlertManager()
-
-
+monitor_link = MonitorLink()
 
 def handle_device_client(conn, addr):
     with conn:
@@ -68,34 +70,23 @@ def handle_device_client(conn, addr):
         except (ConnectionError, OSError, ValueError, EOFError) as e:
             print(f"Communication error with {addr}: {e}")
 
-def dispatch_tasks(executor):
+
+
+def collect_results():
     while True:
-        task=tasks.get()
-        if task is None:
+        result = result_q.get()              # sleeps until a worker sends a result
+        if result is None:                   # stop signal
             break
-        device_id,patient_id, record_id, samples, fs, t_in = task
-        future = executor.submit(process_ecg, record_id, samples, fs)
-        result=future.add_done_callback(partial(on_done, device_id, patient_id, record_id, t_in))
-            
 
-def on_done(device_id, patient_id, record_id, t_in, future):
-    try:
-        result = future.result()
-    except Exception as e:
-        print(f"[{device_id}] record {record_id} FAILED: {e}")
-        return
-    latency = (time.perf_counter() - t_in) * 1000
-    print(f"[{device_id}] record {record_id}: {result['status']}, "
-          f"HR={result['heart_rate']}, latency={latency:.0f} ms")
-    result["device_id"] = device_id
-    result["patient_id"] = patient_id
-    results.add(result)
-    print(results.snapshot())
+        result["latency"] = time.perf_counter() - result.pop("t_in")
+        results.add(result)
+        print(f"Processed record {result['record_id']} from device {result['device_id']}, "
+              f"latency: {result['latency']}")
+        monitor_link.send({"type": "ECG_RESULT", **result})
 
-    for reason in check_alerts(result):
-        alerts.push({"type": "ALERT", "device_id": device_id,
-                     "record_id": record_id, "reason": reason})
-
+        for reason in check_alerts(result):
+            alerts.push({"type": "ALERT", "device_id": result["device_id"],
+                         "record_id": result["record_id"], "reason": reason})
 
 def alerts_dispatcher():
     while True:
@@ -108,11 +99,16 @@ def alerts_dispatcher():
 
 
 def main():
-    executor=ProcessPoolExecutor(max_workers=NUM_WORKERS)
+    workers = [multiprocessing.Process(target=worker_loop, args=(tasks, result_q))
+               for _ in range(NUM_WORKERS)]    
+    monitor_link.start()
+    for w in workers:
+        w.start()
+
     t_alerts = threading.Thread(target=alerts_dispatcher)
-    t_dispatcher = threading.Thread(target=dispatch_tasks,args=(executor,))
+    t_collector = threading.Thread(target=collect_results)
     
-    t_dispatcher.start()
+    t_collector.start()
     t_alerts.start()
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -138,12 +134,16 @@ def main():
             print("\nShutting down device server.")
     tasks.put(None)
     
-    t_dispatcher.join()
+    t_collector.join()
+    t_alerts.join()
 
-    executor.shutdown(wait=True)
-    
+    for w in workers:
+        w.join()   
+    result_q.put(None)     
     alerts.close()
     t_alerts.join()
-    
+
+    monitor_link.close()
+
 if __name__ == "__main__":
     main()
