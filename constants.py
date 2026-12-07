@@ -5,4 +5,9 @@ MONITOR_PORT = 5001
 SAMPLING_RATE = 100
 QUEUE_MAX = 50
 NUM_WORKERS = 4
-WORK_FACTOR = 50          # use the value you chose in the benchmark
+WORK_FACTOR = 50          
+
+
+HR_LOW = 50
+HR_HIGH = 120
+RR_CV_ALERT = 0.25      
